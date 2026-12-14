@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D AK-47 CAD Technical Wireframe Explorer</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js (r128) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050507;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #F4F4F5;
+    }
+
+    #three-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    /* Black, white, and red technical glass frame */
+    .tech-glass {
+      background: rgba(9, 9, 11, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(127, 29, 29, 0.55);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.88);
+    }
+
+    .tech-btn {
+      background: rgba(18, 18, 22, 0.94);
+      border: 1px solid rgba(244, 244, 245, 0.16);
+      color: #E4E4E7;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      cursor: pointer;
+    }
+    .tech-btn:hover {
+      background: rgba(34, 20, 22, 0.96);
+      border-color: rgba(239, 68, 68, 0.65);
+      color: #FFFFFF;
+    }
+    .tech-btn.active-red {
+      background: rgba(185, 28, 28, 0.3);
+      border-color: rgba(239, 68, 68, 0.88);
+      color: #FCA5A5;
+    }
+
+    /* Compact black/white/red slider */
+    input[type="range"].tech-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(244, 244, 245, 0.18);
+      height: 3px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].tech-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #DC2626;
+      border: 1px solid #F4F4F5;
+      cursor: pointer;
+    }
+
+    /* Mirrored PIP hand canvas */
+    #hand-canvas {
+      transform: scaleX(-1);
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D CAD Wireframe Canvas -->
+  <canvas id="three-canvas"></canvas>
+
+  <!-- Hidden Video Stream for MediaPipe -->
+  <video id="webcam-video" class="hidden" playsinline muted></video>
+
+  <!-- COMPACT OPTICAL SENSOR (Top-Right, 176px wide) -->
+  <div class="fixed top-3 right-3 z-20 tech-glass rounded-md p-1.5 w-[176px] h-[108px] flex flex-col justify-between">
+    <div class="flex items-center justify-between px-0.5 pb-1">
+      <span class="text-[9px] font-semibold tracking-wider uppercase text-zinc-200 flex items-center gap-1.5">
+        <span id="sensor-dot" class="w-1.5 h-1.5 rounded-full bg-zinc-600"></span>
+        <span>OPTICAL <span class="text-red-500">SENSOR</span></span>
+      </span>
+      <button id="btn-cam-mini" class="tech-btn rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide">
+        Cam
+      </button>
+    </div>
+
+    <div class="relative w-full h-[78px] rounded-[4px] overflow-hidden bg-[#060608] border border-red-950/80 flex items-center justify-center">
+      <canvas id="hand-canvas" class="w-full h-full object-cover"></canvas>
+      <div id="sensor-placeholder" class="absolute inset-0 flex items-center justify-center text-center px-2">
+        <span class="text-[9px] font-medium uppercase tracking-wider text-zinc-500">STANDBY</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPACT BOTTOM CONTROL BAR -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem)]">
+    <div class="tech-glass rounded-full px-3 py-1.5 flex flex-wrap items-center justify-center gap-2">
+      <!-- Hand Track Toggle -->
+      <button id="btn-hand-toggle" class="tech-btn rounded-full px-2.5 py-1 text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap">
+        <span id="cam-indicator" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+        <span id="btn-hand-label">Hand Track</span>
+      </button>
+
+      <div class="h-3.5 w-[1px] bg-red-950"></div>
+
+      <!-- Open / Close Toggle -->
+      <button id="btn-open-close" class="tech-btn rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap">
+        Open
+      </button>
+
+      <!-- Expand Slider (0% - 100%) -->
+      <div class="flex items-center gap-1.5 px-1">
+        <span class="text-[10.5px] text-zinc-300 font-medium">Expand</span>
+        <input id="explode-slider" type="range" min="0" max="100" value="0" class="tech-slider w-16 sm:w-20" />
+      </div>
+
+      <div class="h-3.5 w-[1px] bg-red-950"></div>
+
+      <!-- Action (Bolt / Cycle Preview) -->
+      <button id="btn-action" class="tech-btn rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap">
+        Action
+      </button>
+
+      <!-- Reset View -->
+      <button id="btn-reset" class="tech-btn rounded-full px-2.5 py-1 text-[11px] font-medium text-zinc-200 whitespace-nowrap">
+        Reset
+      </button>
+    </div>
+  </div>
+
+  <!-- Non-blocking Subtle Status Toast -->
+  <div id="toast" class="fixed top-3 left-3 z-30 tech-glass rounded-full px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-200 opacity-0 pointer-events-none transition-opacity duration-200">
+    STATUS
+  </div>
+
+  <script>
+    /**
+     * 3D AK-47 CAD Technical Wireframe & Gesture Explorer
+     * Palette: Pure Black (#050507), Crisp White (#F4F4F5), Tactical Red (#EF4444 / #DC2626)
+     * Controls: Mouse/Touch orbit, pan, zoom + MediaPipe Hands (open palm rotate, pinch zoom,
+     *           fist lock, two-hand spread expand).
+     */
+
+    // ==========================================
+    // 1. APPLICATION STATE
+    // ==========================================
+    const BASE_RIFLE_X = -0.32;
+    const BASE_RIFLE_Y = 0.42; // Positioned higher in the viewport above the bottom bar
+
+    const state = {
+      webcamActive: false,
+      actionActive: false,
+      locked: false,
+
+      targetRotX: 0.16,
+      targetRotY: -0.38,
+      currentRotX: 0.16,
+      currentRotY: -0.38,
+
+      targetPanX: 0,
+      targetPanY: 0,
+      currentPanX: 0,
+      currentPanY: 0,
+
+      targetScale: 1.0,
+      currentScale: 1.0,
+
+      targetExplode: 0.0,
+      currentExplode: 0.0,
+
+      lastPalmX: null,
+      lastPalmY: null
+    };
+
+    let toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById('toast');
+      el.textContent = message;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    // ==========================================
+    // 2. THREE.JS SCENE & RENDERER
+    // ==========================================
+    const canvas = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x050507, 1);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x050507, 0.045);
+
+    const camera = new THREE.PerspectiveCamera(
+      36,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.set(0, 0.16, 6.8);
+
+    // Subtle dark CAD reference floor grid
+    const floorGroup = new THREE.Group();
+    floorGroup.position.y = -1.25;
+    scene.add(floorGroup);
+
+    const subGrid = new THREE.GridHelper(14, 44, 0x241214, 0x151519);
+    subGrid.material.transparent = true;
+    subGrid.material.opacity = 0.5;
+    floorGroup.add(subGrid);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.95, 1.97, 96),
+      new THREE.MeshBasicMaterial({
+        color: 0x7f1d1d,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.25
+      })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.004;
+    floorGroup.add(outerRing);
+
+    // ==========================================
+    // 3. WHITE CAD WIREFRAME & RED ACCENT MATERIALS
+    // ==========================================
+    const cadMats = {
+      whiteDarkFill: new THREE.MeshBasicMaterial({
+        color: 0x09090c,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide
+      }),
+      redDarkFill: new THREE.MeshBasicMaterial({
+        color: 0x240707,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide
+      }),
+      whiteEdge: new THREE.LineBasicMaterial({
+        color: 0xf4f4f5,
+        transparent: true,
+        opacity: 0.94
+      }),
+      whiteSubWire: new THREE.LineBasicMaterial({
+        color: 0xd4d4d8,
+        transparent: true,
+        opacity: 0.22
+      }),
+      redEdge: new THREE.LineBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.98
+      }),
+      redSubWire: new THREE.LineBasicMaterial({
+        color: 0xdc2626,
+        transparent: true,
+        opacity: 0.34
+      }),
+      whiteNodes: new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.013,
+        transparent: true,
+        opacity: 0.72
+      }),
+      redNodes: new THREE.PointsMaterial({
+        color: 0xef4444,
+        size: 0.016,
+        transparent: true,
+        opacity: 0.92
+      })
+    };
+
+    /**
+     * Builds a technical CAD assembly element with dark recessed faces,
+     * crisp edge lines, subtle wireframe ribs, and optional vertex nodes.
+     */
+    function createCadPart(geometry, accent = 'white', options = {}) {
+      const group = new THREE.Group();
+      const isRed = accent === 'red';
+      const edgeThreshold = options.edgeAngle !== undefined ? options.edgeAngle : 16;
+
+      const bodyMesh = new THREE.Mesh(
+        geometry,
+        isRed ? cadMats.redDarkFill : cadMats.whiteDarkFill
+      );
+      group.add(bodyMesh);
+
+      const edgesGeo = new THREE.EdgesGeometry(geometry, edgeThreshold);
+      const edges = new THREE.LineSegments(
+        edgesGeo,
+        isRed ? cadMats.redEdge : cadMats.whiteEdge
+      );
+      group.add(edges);
+
+      if (options.showWire !== false) {
+        const wireGeo = new THREE.WireframeGeometry(geometry);
+        const wire = new THREE.LineSegments(
+          wireGeo,
+          isRed ? cadMats.redSubWire : cadMats.whiteSubWire
+        );
+        group.add(wire);
+      }
+
+      if (options.showNodes) {
+        const pts = new THREE.Points(
+          geometry,
+          isRed ? cadMats.redNodes : cadMats.whiteNodes
+        );
+        group.add(pts);
+      }
+
+      return group;
+    }
+
+    // ==========================================
+    // 4. DETAILED MULTI-PART 3D AK-47 CAD ASSEMBLY
+    // ==========================================
+    const rifleRoot = new THREE.Group();
+    scene.add(rifleRoot);
+
+    const explodableParts = [];
+    function registerPart(name, group, explodeOffset, explodeRot = new THREE.Vector3()) {
+      group.name = name;
+      group.userData.basePos = group.position.clone();
+      group.userData.baseRot = group.rotation.clone();
+      group.userData.explodeOffset = explodeOffset.clone();
+      group.userData.explodeRot = explodeRot.clone();
+      rifleRoot.add(group);
+      explodableParts.push(group);
+      return group;
+    }
+
+    let boltCarrierPart = null;
+    let dustCoverPart = null;
+    let magazinePart = null;
+    let selectorLeverPart = null;
+    let triggerGroupPart = null;
+
+    function buildAK47Assembly() {
+      // 1. Stamped Receiver, Side Optics Rail, Trunnion, Dimples & Rivets
+      const receiverGroup = new THREE.Group();
+
+      const receiverBody = createCadPart(
+        new THREE.BoxGeometry(1.18, 0.235, 0.16, 10, 3, 2),
+        'white',
+        { showNodes: true }
+      );
+      receiverBody.position.set(-0.08, 0.02, 0);
+      receiverGroup.add(receiverBody);
+
+      // Left-side Warsaw Pact / side mounting rail + guide slots
+      const sideRailPlate = createCadPart(
+        new THREE.BoxGeometry(0.42, 0.105, 0.028, 5, 2, 1),
+        'white',
+        { showNodes: true }
+      );
+      sideRailPlate.position.set(-0.16, 0.045, -0.094);
+      receiverGroup.add(sideRailPlate);
+
+      const sideRailFlange = createCadPart(
+        new THREE.BoxGeometry(0.44, 0.02, 0.044, 5, 1, 1),
+        'red',
+        { showWire: false }
+      );
+      sideRailFlange.position.set(-0.16, -0.004, -0.102);
+      receiverGroup.add(sideRailFlange);
+
+      // Stamped lightening dimples & receiver rail channels
+      [-0.082, 0.082].forEach((zSide) => {
+        const dimpleRing = createCadPart(
+          new THREE.TorusGeometry(0.042, 0.005, 6, 18),
+          'white',
+          { showWire: false }
+        );
+        dimpleRing.position.set(-0.18, 0.015, zSide);
+        receiverGroup.add(dimpleRing);
+
+        const railChannel = createCadPart(
+          new THREE.BoxGeometry(0.76, 0.016, 0.008, 8, 1, 1),
+          'white',
+          { showWire: false }
+        );
+        railChannel.position.set(-0.06, 0.085, zSide);
+        receiverGroup.add(railChannel);
+      });
+
+      // Front trunnion block & rear tang
+      const frontTrunnion = createCadPart(
+        new THREE.BoxGeometry(0.24, 0.245, 0.178, 3, 2, 2),
+        'red',
+        { showNodes: true }
+      );
+      frontTrunnion.position.set(0.46, 0.03, 0);
+      receiverGroup.add(frontTrunnion);
+
+      const rearTang = createCadPart(
+        new THREE.BoxGeometry(0.16, 0.06, 0.12, 2, 1, 2),
+        'white'
+      );
+      rearTang.position.set(-0.68, 0.075, 0);
+      receiverGroup.add(rearTang);
+
+      // Receiver & trunnion rivets
+      const rivetCoords = [
+        [0.41, 0.09, 0.092], [0.51, 0.09, 0.092], [0.46, -0.04, 0.092],
+        [0.41, 0.09, -0.092], [0.51, 0.09, -0.092], [0.46, -0.04, -0.092],
+        [-0.58, 0.06, 0.083], [-0.58, -0.03, 0.083]
+      ];
+      rivetCoords.forEach(([rx, ry, rz]) => {
+        const rivet = createCadPart(
+          new THREE.CylinderGeometry(0.009, 0.009, 0.012, 8),
+          'red',
+          { showWire: false }
+        );
+        rivet.rotation.x = Math.PI / 2;
+        rivet.position.set(rx, ry, rz);
+        receiverGroup.add(rivet);
+      });
+
+      // Rear sight base & graduated tangent leaf
+      const rearSightBase = createCadPart(
+        new THREE.BoxGeometry(0.22, 0.082, 0.112, 3, 1, 1),
+        'white'
+      );
+      rearSightBase.position.set(0.46, 0.18, 0);
+      receiverGroup.add(rearSightBase);
+
+      const rearSightLeaf = createCadPart(
+        new THREE.BoxGeometry(0.18, 0.022, 0.076, 5, 1, 1),
+        'red'
+      );
+      rearSightLeaf.position.set(0.44, 0.236, 0);
+      rearSightLeaf.rotation.z = 0.08;
+      receiverGroup.add(rearSightLeaf);
+
+      // Magazine well & release catch
+      const magwell = createCadPart(
+        new THREE.BoxGeometry(0.32, 0.062, 0.146, 3, 1, 1),
+        'white'
+      );
+      magwell.position.set(0.14, -0.11, 0);
+      receiverGroup.add(magwell);
+
+      const magCatch = createCadPart(
+        new THREE.BoxGeometry(0.036, 0.095, 0.042, 1, 2, 1),
+        'red'
+      );
+      magCatch.position.set(-0.04, -0.142, 0);
+      magCatch.rotation.z = -0.25;
+      receiverGroup.add(magCatch);
+
+      registerPart('Receiver & Trunnion', receiverGroup, new THREE.Vector3(0, 0, 0));
+
+      // 2. Ribbed Dust Cover & Rear Release Button
+      const dustCoverGroup = new THREE.Group();
+      const coverGeo = new THREE.CylinderGeometry(
+        0.079, 0.083, 0.98, 18, 12, false, 0, Math.PI
+      );
+      coverGeo.rotateZ(-Math.PI / 2);
+      coverGeo.rotateX(Math.PI / 2);
+      const coverMesh = createCadPart(coverGeo, 'white', { showNodes: true });
+      coverMesh.position.set(-0.14, 0.136, 0);
+      dustCoverGroup.add(coverMesh);
+
+      for (let i = 0; i < 7; i++) {
+        const rib = createCadPart(
+          new THREE.TorusGeometry(0.082, 0.007, 6, 16, Math.PI),
+          'white',
+          { showWire: false }
+        );
+        rib.rotation.y = Math.PI / 2;
+        rib.position.set(-0.48 + i * 0.112, 0.136, 0);
+        dustCoverGroup.add(rib);
+      }
+
+      const coverButton = createCadPart(
+        new THREE.CylinderGeometry(0.022, 0.022, 0.024, 12),
+        'red'
+      );
+      coverButton.rotation.z = Math.PI / 2;
+      coverButton.position.set(-0.635, 0.136, 0);
+      dustCoverGroup.add(coverButton);
+
+      dustCoverPart = registerPart(
+        'Ribbed Dust Cover',
+        dustCoverGroup,
+        new THREE.Vector3(-0.14, 0.56, 0),
+        new THREE.Vector3(0, 0, 0.25)
+      );
+
+      // 3. Bolt Carrier, Bolt Head, Charging Handle & Long-Stroke Gas Piston (Tactical Red)
+      const boltGroup = new THREE.Group();
+
+      const carrierBody = createCadPart(
+        new THREE.CylinderGeometry(0.056, 0.056, 0.45, 16, 6),
+        'red',
+        { showNodes: true }
+      );
+      carrierBody.rotation.z = Math.PI / 2;
+      carrierBody.position.set(0.06, 0.11, 0);
+      boltGroup.add(carrierBody);
+
+      [-0.056, 0.056].forEach((zRail) => {
+        const rail = createCadPart(
+          new THREE.BoxGeometry(0.42, 0.016, 0.012, 4, 1, 1),
+          'white'
+        );
+        rail.position.set(0.06, 0.085, zRail);
+        boltGroup.add(rail);
+      });
+
+      const boltHead = createCadPart(
+        new THREE.CylinderGeometry(0.038, 0.038, 0.16, 12, 3),
+        'white',
+        { showNodes: true }
+      );
+      boltHead.rotation.z = Math.PI / 2;
+      boltHead.position.set(0.32, 0.08, 0);
+      boltGroup.add(boltHead);
+
+      for (let l = 0; l < 2; l++) {
+        const lug = createCadPart(
+          new THREE.BoxGeometry(0.03, 0.024, 0.092),
+          'red'
+        );
+        lug.position.set(0.36 + l * 0.036, 0.08, 0);
+        boltGroup.add(lug);
+      }
+
+      const chargingHandle = createCadPart(
+        new THREE.BoxGeometry(0.048, 0.034, 0.135, 2, 1, 2),
+        'red',
+        { showNodes: true }
+      );
+      chargingHandle.position.set(0.18, 0.09, 0.096);
+      chargingHandle.rotation.y = -0.22;
+      boltGroup.add(chargingHandle);
+
+      const pistonRod = createCadPart(
+        new THREE.CylinderGeometry(0.018, 0.018, 0.92, 12, 10),
+        'red'
+      );
+      pistonRod.rotation.z = Math.PI / 2;
+      pistonRod.position.set(0.72, 0.165, 0);
+      boltGroup.add(pistonRod);
+
+      const pistonHead = createCadPart(
+        new THREE.CylinderGeometry(0.035, 0.035, 0.095, 16, 4),
+        'red',
+        { showNodes: true }
+      );
+      pistonHead.rotation.z = Math.PI / 2;
+      pistonHead.position.set(1.19, 0.165, 0);
+      boltGroup.add(pistonHead);
+
+      boltCarrierPart = registerPart(
+        'Bolt Carrier & Gas Piston',
+        boltGroup,
+        new THREE.Vector3(-0.36, 0.36, 0.18),
+        new THREE.Vector3(0.08, 0, 0.04)
+      );
+
+      // 4. Helical Recoil Spring & Guide Rod Assembly
+      const recoilGroup = new THREE.Group();
+      const helixPts = [];
+      const turns = 28;
+      const springLen = 0.64;
+      for (let i = 0; i <= 196; i++) {
+        const t = i / 196;
+        const angle = t * turns * Math.PI * 2;
+        helixPts.push(
+          new THREE.Vector3(
+            -0.58 + t * springLen,
+            0.105 + Math.cos(angle) * 0.024,
+            Math.sin(angle) * 0.024
+          )
+        );
+      }
+      const helixCurve = new THREE.CatmullRomCurve3(helixPts);
+      const helixGeo = new THREE.TubeGeometry(helixCurve, 150, 0.0045, 5, false);
+      recoilGroup.add(createCadPart(helixGeo, 'white', { showWire: false }));
+
+      const guideRod = createCadPart(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.63, 10),
+        'white'
+      );
+      guideRod.rotation.z = Math.PI / 2;
+      guideRod.position.set(-0.27, 0.105, 0);
+      recoilGroup.add(guideRod);
+
+      const rearLatch = createCadPart(
+        new THREE.BoxGeometry(0.046, 0.056, 0.046),
+        'red'
+      );
+      rearLatch.position.set(-0.60, 0.105, 0);
+      recoilGroup.add(rearLatch);
+
+      registerPart(
+        'Recoil Spring & Guide Rod',
+        recoilGroup,
+        new THREE.Vector3(-0.48, 0.25, -0.16)
+      );
+
+      // 5. Curved Magazine with Feed Lips, Floorplate & Internal Rounds
+      const magGroup = new THREE.Group();
+      const magShape = new THREE.Shape();
+      magShape.moveTo(-0.145, 0);
+      magShape.lineTo(0.145, 0);
+      magShape.lineTo(0.145, 0.065);
+      magShape.lineTo(-0.145, 0.065);
+      magShape.closePath();
+
+      const magCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.14, -0.10, 0),
+        new THREE.Vector3(0.18, -0.34, 0),
+        new THREE.Vector3(0.26, -0.58, 0),
+        new THREE.Vector3(0.38, -0.80, 0)
+      ]);
+
+      const magGeo = new THREE.ExtrudeGeometry(magShape, {
+        steps: 16,
+        bevelEnabled: false,
+        extrudePath: magCurve
+      });
+      magGroup.add(createCadPart(magGeo, 'white', { showNodes: true, edgeAngle: 20 }));
+
+      // Magazine feed lips at top neck
+      [-0.052, 0.052].forEach((zLip) => {
+        const feedLip = createCadPart(
+          new THREE.BoxGeometry(0.12, 0.014, 0.022),
+          'red',
+          { showWire: false }
+        );
+        feedLip.position.set(0.145, -0.095, zLip);
+        magGroup.add(feedLip);
+      });
+
+      const floorPlate = createCadPart(
+        new THREE.BoxGeometry(0.156, 0.022, 0.076),
+        'red'
+      );
+      floorPlate.position.set(0.385, -0.81, 0);
+      floorPlate.rotation.z = -0.78;
+      magGroup.add(floorPlate);
+
+      for (let c = 0; c < 7; c++) {
+        const t = 0.08 + c * 0.13;
+        const pt = magCurve.getPoint(t);
+        const tangent = magCurve.getTangent(t);
+        const cartridge = createCadPart(
+          new THREE.CylinderGeometry(0.014, 0.022, 0.21, 10),
+          'red',
+          { showWire: false }
+        );
+        cartridge.rotation.z = Math.atan2(tangent.y, tangent.x);
+        cartridge.position.copy(pt);
+        magGroup.add(cartridge);
+      }
+
+      magazinePart = registerPart(
+        'Curved Magazine',
+        magGroup,
+        new THREE.Vector3(0.24, -0.54, 0),
+        new THREE.Vector3(0, 0, -0.24)
+      );
+
+      // 6. Gas Tube, Upper/Lower Handguards & Cooling Vents
+      const handguardsGroup = new THREE.Group();
+
+      const gasTube = createCadPart(
+        new THREE.CylinderGeometry(0.036, 0.036, 0.68, 16, 8),
+        'white',
+        { showNodes: true }
+      );
+      gasTube.rotation.z = Math.PI / 2;
+      gasTube.position.set(0.92, 0.165, 0);
+      handguardsGroup.add(gasTube);
+
+      const upperGuardGeo = new THREE.CylinderGeometry(
+        0.056, 0.062, 0.48, 18, 8, false, 0, Math.PI
+      );
+      upperGuardGeo.rotateZ(-Math.PI / 2);
+      upperGuardGeo.rotateX(Math.PI / 2);
+      const upperGuard = createCadPart(upperGuardGeo, 'white');
+      upperGuard.position.set(0.84, 0.155, 0);
+      handguardsGroup.add(upperGuard);
+
+      const lowerGuardGeo = new THREE.CylinderGeometry(
+        0.058, 0.072, 0.52, 18, 10, false, Math.PI, Math.PI
+      );
+      lowerGuardGeo.rotateZ(-Math.PI / 2);
+      lowerGuardGeo.rotateX(Math.PI / 2);
+      const lowerGuard = createCadPart(lowerGuardGeo, 'white', { showNodes: true });
+      lowerGuard.position.set(0.85, 0.065, 0);
+      handguardsGroup.add(lowerGuard);
+
+      // Handguard cooling vent slots & ribs
+      for (let g = 0; g < 4; g++) {
+        const groove = createCadPart(
+          new THREE.BoxGeometry(0.014, 0.018, 0.124),
+          'red',
+          { showWire: false }
+        );
+        groove.position.set(0.68 + g * 0.095, 0.012, 0);
+        handguardsGroup.add(groove);
+
+        [-0.064, 0.064].forEach((zVent) => {
+          const ventSlot = createCadPart(
+            new THREE.BoxGeometry(0.048, 0.012, 0.014),
+            'white',
+            { showWire: false }
+          );
+          ventSlot.position.set(0.68 + g * 0.095, 0.058, zVent);
+          handguardsGroup.add(ventSlot);
+        });
+      }
+
+      const retainerCap = createCadPart(
+        new THREE.BoxGeometry(0.042, 0.112, 0.128),
+        'red'
+      );
+      retainerCap.position.set(1.11, 0.065, 0);
+      handguardsGroup.add(retainerCap);
+
+      registerPart(
+        'Handguards & Gas Tube',
+        handguardsGroup,
+        new THREE.Vector3(0.14, 0.34, 0)
+      );
+
+      // 7. Barrel, Gas Block, Front Sight Post & Slant Muzzle Brake
+      const barrelGroup = new THREE.Group();
+
+      const barrelTube = createCadPart(
+        new THREE.CylinderGeometry(0.032, 0.044, 1.56, 20, 14),
+        'white',
+        { showNodes: true }
+      );
+      barrelTube.rotation.z = Math.PI / 2;
+      barrelTube.position.set(1.32, 0.075, 0);
+      barrelGroup.add(barrelTube);
+
+      const cleaningRod = createCadPart(
+        new THREE.CylinderGeometry(0.008, 0.008, 1.38, 8, 8),
+        'white'
+      );
+      cleaningRod.rotation.z = Math.PI / 2;
+      cleaningRod.position.set(1.26, 0.015, 0);
+      barrelGroup.add(cleaningRod);
+
+      const gasBlock = createCadPart(
+        new THREE.BoxGeometry(0.115, 0.145, 0.076, 3, 2, 1),
+        'white'
+      );
+      gasBlock.position.set(1.32, 0.12, 0);
+      gasBlock.rotation.z = -0.28;
+      barrelGroup.add(gasBlock);
+
+      const gasPortPin = createCadPart(
+        new THREE.CylinderGeometry(0.014, 0.014, 0.04, 10),
+        'red',
+        { showWire: false }
+      );
+      gasPortPin.position.set(1.32, 0.195, 0);
+      barrelGroup.add(gasPortPin);
+
+      const frontSight = createCadPart(
+        new THREE.BoxGeometry(0.115, 0.165, 0.07, 3, 2, 1),
+        'white'
+      );
+      frontSight.position.set(1.94, 0.135, 0);
+      barrelGroup.add(frontSight);
+
+      [-0.038, 0.038].forEach((zEar) => {
+        const ear = createCadPart(
+          new THREE.BoxGeometry(0.065, 0.055, 0.01),
+          'white',
+          { showWire: false }
+        );
+        ear.position.set(1.94, 0.21, zEar);
+        barrelGroup.add(ear);
+      });
+
+      // Front sight post
+      const sightPost = createCadPart(
+        new THREE.CylinderGeometry(0.008, 0.009, 0.052, 8),
+        'red',
+        { showWire: false }
+      );
+      sightPost.position.set(1.94, 0.234, 0);
+      barrelGroup.add(sightPost);
+
+      // Slant muzzle brake
+      const slantBrake = createCadPart(
+        new THREE.CylinderGeometry(0.037, 0.039, 0.145, 18, 4),
+        'red',
+        { showNodes: true }
+      );
+      slantBrake.rotation.z = Math.PI / 2;
+      slantBrake.rotation.x = 0.22;
+      slantBrake.position.set(2.14, 0.075, 0);
+      barrelGroup.add(slantBrake);
+
+      registerPart(
+        'Barrel & Muzzle Assembly',
+        barrelGroup,
+        new THREE.Vector3(0.46, 0, 0)
+      );
+
+      // 8. Fixed Stock, Pistol Grip, Trigger Guard & Trigger
+      const furnitureGroup = new THREE.Group();
+
+      const stockShape = new THREE.Shape();
+      stockShape.moveTo(-0.64, 0.11);
+      stockShape.lineTo(-1.46, 0.02);
+      stockShape.lineTo(-1.48, -0.34);
+      stockShape.lineTo(-0.98, -0.18);
+      stockShape.lineTo(-0.64, -0.07);
+      stockShape.closePath();
+
+      const stockGeo = new THREE.ExtrudeGeometry(stockShape, {
+        depth: 0.115,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        steps: 2,
+        bevelSize: 0.015,
+        bevelThickness: 0.015
+      });
+      stockGeo.translate(0, 0, -0.0575);
+      furnitureGroup.add(createCadPart(stockGeo, 'white', { showNodes: true, edgeAngle: 20 }));
+
+      const buttPlate = createCadPart(
+        new THREE.BoxGeometry(0.028, 0.38, 0.14, 1, 8, 2),
+        'red'
+      );
+      buttPlate.position.set(-1.48, -0.16, 0);
+      buttPlate.rotation.z = 0.06;
+      furnitureGroup.add(buttPlate);
+
+      const slingLoop = createCadPart(
+        new THREE.TorusGeometry(0.024, 0.005, 6, 12),
+        'white',
+        { showWire: false }
+      );
+      slingLoop.position.set(-1.26, -0.25, 0.065);
+      furnitureGroup.add(slingLoop);
+
+      const gripBody = createCadPart(
+        new THREE.BoxGeometry(0.155, 0.44, 0.125, 4, 8, 2),
+        'white',
+        { showNodes: true }
+      );
+      gripBody.position.set(-0.34, -0.30, 0);
+      gripBody.rotation.z = -0.34;
+      furnitureGroup.add(gripBody);
+
+      // Curved trigger & trigger guard
+      const triggerAssembly = new THREE.Group();
+      triggerAssembly.position.set(-0.14, -0.10, 0);
+
+      const triggerBlade = createCadPart(
+        new THREE.BoxGeometry(0.014, 0.058, 0.016),
+        'red',
+        { showWire: false }
+      );
+      triggerBlade.position.set(0.005, -0.024, 0);
+      triggerBlade.rotation.z = -0.38;
+      triggerAssembly.add(triggerBlade);
+
+      const triggerGuard = createCadPart(
+        new THREE.TorusGeometry(0.085, 0.009, 6, 16, Math.PI),
+        'red',
+        { showWire: false }
+      );
+      triggerGuard.rotation.z = Math.PI;
+      triggerAssembly.add(triggerGuard);
+
+      triggerGroupPart = triggerAssembly;
+      furnitureGroup.add(triggerAssembly);
+
+      registerPart(
+        'Stock, Grip & Trigger',
+        furnitureGroup,
+        new THREE.Vector3(-0.48, -0.12, 0)
+      );
+
+      // 9. Fire Selector Lever (Tactical Red)
+      const selectorGroup = new THREE.Group();
+      selectorGroup.position.set(-0.38, 0.01, 0.092);
+      const selectorBar = createCadPart(
+        new THREE.BoxGeometry(0.36, 0.032, 0.014, 5, 1, 1),
+        'red',
+        { showNodes: true }
+      );
+      selectorBar.position.set(0.16, 0, 0);
+      selectorGroup.add(selectorBar);
+
+      selectorLeverPart = registerPart(
+        'Fire Selector Lever',
+        selectorGroup,
+        new THREE.Vector3(0, 0, 0.32),
+        new THREE.Vector3(0, 0, -0.25)
+      );
+
+      rifleRoot.position.set(BASE_RIFLE_X, BASE_RIFLE_Y, 0);
+      rifleRoot.scale.setScalar(1.2);
+    }
+
+    buildAK47Assembly();
+
+    // ==========================================
+    // 5. MOUSE & TOUCH ORBIT, PAN & ZOOM
+    // ==========================================
+    let isDragging = false;
+    let dragMode = 'orbit';
+    let prevX = 0;
+    let prevY = 0;
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging || state.locked) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+
+      if (dragMode === 'pan') {
+        state.targetPanX += dx * 0.004;
+        state.targetPanY -= dy * 0.004;
+        state.targetPanX = Math.max(-2.0, Math.min(2.0, state.targetPanX));
+        state.targetPanY = Math.max(-1.2, Math.min(1.2, state.targetPanY));
+      } else {
+        state.targetRotY += dx * 0.0075;
+        state.targetRotX += dy * 0.0075;
+        state.targetRotX = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, state.targetRotX));
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (state.locked) return;
+      state.targetScale -= e.deltaY * 0.001;
+      state.targetScale = Math.max(0.55, Math.min(2.3, state.targetScale));
+    }, { passive: false });
+
+    // ==========================================
+    // 6. MEDIAPIPE HANDS (WHITE & RED OVERLAY)
+    // ==========================================
+    const videoEl = document.getElementById('webcam-video');
+    const handCanvas = document.getElementById('hand-canvas');
+    const handCtx = handCanvas.getContext('2d');
+
+    let mpHands = null;
+    let mediaStream = null;
+    let trackingRafId = null;
+
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [5,9],[9,10],[10,11],[11,12],
+      [9,13],[13,14],[14,15],[15,16],
+      [13,17],[0,17],[17,18],[18,19],[19,20]
+    ];
+
+    function dist2D(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function classifyHandGesture(landmarks) {
+      const wrist = landmarks[0];
+      const thumbTip = landmarks[4];
+      const indexMCP = landmarks[5];
+      const indexTip = landmarks[8];
+      const middleTip = landmarks[12];
+      const ringTip = landmarks[16];
+      const pinkyTip = landmarks[20];
+
+      const indexPIP = landmarks[6];
+      const middlePIP = landmarks[10];
+      const ringPIP = landmarks[14];
+      const pinkyPIP = landmarks[18];
+
+      const handSize = dist2D(wrist, landmarks[9]) || 0.15;
+
+      const indexCurled = dist2D(indexTip, wrist) < dist2D(indexPIP, wrist);
+      const middleCurled = dist2D(middleTip, wrist) < dist2D(middlePIP, wrist);
+      const ringCurled = dist2D(ringTip, wrist) < dist2D(ringPIP, wrist);
+      const pinkyCurled = dist2D(pinkyTip, wrist) < dist2D(pinkyPIP, wrist);
+
+      const curledCount = [indexCurled, middleCurled, ringCurled, pinkyCurled].filter(Boolean).length;
+      const pinchRatio = dist2D(thumbTip, indexTip) / handSize;
+
+      const palmX = (wrist.x + indexMCP.x + landmarks[17].x) / 3;
+      const palmY = (wrist.y + indexMCP.y + landmarks[17].y) / 3;
+
+      if (curledCount >= 3 && pinchRatio < 0.55) {
+        return { type: 'FIST', palmX, palmY };
+      }
+      if (pinchRatio < 0.34 && !middleCurled) {
+        return { type: 'PINCH', palmX, palmY };
+      }
+      return { type: 'PALM', palmX, palmY };
+    }
+
+    function renderHandOverlay(multiLandmarks) {
+      handCanvas.width = 164;
+      handCanvas.height = 78;
+      handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+      if (videoEl.readyState >= 2) {
+        handCtx.save();
+        handCtx.globalAlpha = 0.62;
+        handCtx.drawImage(videoEl, 0, 0, handCanvas.width, handCanvas.height);
+        handCtx.restore();
+      }
+
+      if (!multiLandmarks || multiLandmarks.length === 0) return;
+
+      multiLandmarks.forEach((landmarks, idx) => {
+        handCtx.strokeStyle = idx === 0 ? 'rgba(244, 244, 245, 0.92)' : 'rgba(239, 68, 68, 0.92)';
+        handCtx.lineWidth = 1.25;
+
+        HAND_CONNECTIONS.forEach(([i, j]) => {
+          const p1 = landmarks[i];
+          const p2 = landmarks[j];
+          handCtx.beginPath();
+          handCtx.moveTo(p1.x * handCanvas.width, p1.y * handCanvas.height);
+          handCtx.lineTo(p2.x * handCanvas.width, p2.y * handCanvas.height);
+          handCtx.stroke();
+        });
+
+        landmarks.forEach((pt, jIdx) => {
+          const isTip = [4, 8, 12, 16, 20].includes(jIdx);
+          handCtx.fillStyle = isTip ? '#EF4444' : '#F4F4F5';
+          handCtx.beginPath();
+          handCtx.arc(
+            pt.x * handCanvas.width,
+            pt.y * handCanvas.height,
+            isTip ? 2.2 : 1.3,
+            0,
+            Math.PI * 2
+          );
+          handCtx.fill();
+        });
+      });
+
+      if (multiLandmarks.length >= 2) {
+        const c1 = multiLandmarks[0][9];
+        const c2 = multiLandmarks[1][9];
+        handCtx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
+        handCtx.lineWidth = 1.2;
+        handCtx.beginPath();
+        handCtx.moveTo(c1.x * handCanvas.width, c1.y * handCanvas.height);
+        handCtx.lineTo(c2.x * handCanvas.width, c2.y * handCanvas.height);
+        handCtx.stroke();
+      }
+    }
+
+    function syncExpandUI(val) {
+      document.getElementById('explode-slider').value = Math.round(val * 100);
+      const btn = document.getElementById('btn-open-close');
+      if (val > 0.5) {
+        btn.textContent = 'Close';
+        btn.classList.add('active-red');
+      } else {
+        btn.textContent = 'Open';
+        btn.classList.remove('active-red');
+      }
+    }
+
+    function handleMediaPipeResults(results) {
+      const hands = results.multiHandLandmarks || [];
+      renderHandOverlay(hands);
+
+      if (hands.length === 0) {
+        state.lastPalmX = null;
+        state.lastPalmY = null;
+        return;
+      }
+
+      if (hands.length >= 2) {
+        state.locked = false;
+        const distance = dist2D(hands[0][9], hands[1][9]);
+        const explodeVal = Math.max(0, Math.min(1, (distance - 0.18) / 0.48));
+        state.targetExplode = explodeVal;
+        syncExpandUI(explodeVal);
+        return;
+      }
+
+      const gesture = classifyHandGesture(hands[0]);
+
+      if (gesture.type === 'FIST') {
+        state.locked = true;
+        state.lastPalmX = null;
+        state.lastPalmY = null;
+        return;
+      }
+
+      state.locked = false;
+
+      if (gesture.type === 'PINCH') {
+        const zoom = Math.max(0.6, Math.min(2.2, 0.65 + (1.0 - gesture.palmY) * 1.45));
+        state.targetScale = zoom;
+        return;
+      }
+
+      if (gesture.type === 'PALM') {
+        const mirroredX = 1.0 - gesture.palmX;
+        const normY = gesture.palmY;
+
+        if (state.lastPalmX !== null && state.lastPalmY !== null) {
+          const dx = mirroredX - state.lastPalmX;
+          const dy = normY - state.lastPalmY;
+          state.targetRotY += dx * 5.0;
+          state.targetRotX += dy * 3.4;
+          state.targetRotX = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, state.targetRotX));
+        }
+        state.lastPalmX = mirroredX;
+        state.lastPalmY = normY;
+      }
+    }
+
+    async function toggleWebcamTracking() {
+      const handBtn = document.getElementById('btn-hand-toggle');
+      const handLabel = document.getElementById('btn-hand-label');
+      const camInd = document.getElementById('cam-indicator');
+      const miniBtn = document.getElementById('btn-cam-mini');
+      const sensorDot = document.getElementById('sensor-dot');
+      const placeholder = document.getElementById('sensor-placeholder');
+
+      if (state.webcamActive) {
+        state.webcamActive = false;
+        if (trackingRafId) {
+          cancelAnimationFrame(trackingRafId);
+          trackingRafId = null;
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+        }
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+        handBtn.classList.remove('active-red');
+        handLabel.textContent = 'Hand Track';
+        camInd.className = 'w-1.5 h-1.5 rounded-full bg-zinc-500';
+        miniBtn.classList.remove('active-red');
+        sensorDot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-600';
+        placeholder.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+          audio: false
+        });
+
+        videoEl.srcObject = mediaStream;
+        await videoEl.play();
+
+        if (!mpHands && typeof Hands !== 'undefined') {
+          mpHands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+          });
+          mpHands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.6
+          });
+          mpHands.onResults(handleMediaPipeResults);
+        }
+
+        state.webcamActive = true;
+        handBtn.classList.add('active-red');
+        handLabel.textContent = 'Track On';
+        camInd.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+        miniBtn.classList.add('active-red');
+        sensorDot.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+        placeholder.classList.add('hidden');
+        showToast('SENSOR ACTIVE');
+
+        const detectFrame = async () => {
+          if (!state.webcamActive) return;
+          if (videoEl.readyState >= 2 && mpHands) {
+            try {
+              await mpHands.send({ image: videoEl });
+            } catch (_) {}
+          }
+          trackingRafId = requestAnimationFrame(detectFrame);
+        };
+        detectFrame();
+      } catch (err) {
+        console.warn('Camera unavailable:', err);
+        showToast('CAMERA UNAVAILABLE');
+      }
+    }
+
+    // ==========================================
+    // 7. BOTTOM CONTROL BINDINGS
+    // ==========================================
+    document.getElementById('btn-hand-toggle').addEventListener('click', toggleWebcamTracking);
+    document.getElementById('btn-cam-mini').addEventListener('click', toggleWebcamTracking);
+
+    document.getElementById('btn-open-close').addEventListener('click', () => {
+      const next = state.targetExplode < 0.5 ? 1.0 : 0.0;
+      state.targetExplode = next;
+      syncExpandUI(next);
+    });
+
+    document.getElementById('explode-slider').addEventListener('input', (e) => {
+      const val = Number(e.target.value) / 100;
+      state.targetExplode = val;
+      syncExpandUI(val);
+    });
+
+    document.getElementById('btn-action').addEventListener('click', (e) => {
+      state.actionActive = !state.actionActive;
+      e.target.classList.toggle('active-red', state.actionActive);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      state.locked = false;
+      state.actionActive = false;
+      document.getElementById('btn-action').classList.remove('active-red');
+      state.targetRotX = 0.16;
+      state.targetRotY = -0.38;
+      state.targetPanX = 0;
+      state.targetPanY = 0;
+      state.targetScale = 1.0;
+      state.targetExplode = 0.0;
+      syncExpandUI(0.0);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ==========================================
+    // 8. ANIMATION & RENDER LOOP
+    // ==========================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const timeSec = performance.now() * 0.001;
+      const lerp = 0.11;
+
+      state.currentRotX += (state.targetRotX - state.currentRotX) * lerp;
+      state.currentRotY += (state.targetRotY - state.currentRotY) * lerp;
+      state.currentPanX += (state.targetPanX - state.currentPanX) * lerp;
+      state.currentPanY += (state.targetPanY - state.currentPanY) * lerp;
+      state.currentScale += (state.targetScale - state.currentScale) * lerp;
+      state.currentExplode += (state.targetExplode - state.currentExplode) * lerp;
+
+      const exp = state.currentExplode;
+      for (let i = 0; i < explodableParts.length; i++) {
+        const part = explodableParts[i];
+        part.position.copy(part.userData.basePos).addScaledVector(part.userData.explodeOffset, exp);
+        part.rotation.set(
+          part.userData.baseRot.x + part.userData.explodeRot.x * exp,
+          part.userData.baseRot.y + part.userData.explodeRot.y * exp,
+          part.userData.baseRot.z + part.userData.explodeRot.z * exp
+        );
+      }
+
+      // Action preview: reciprocating bolt carrier, selector toggle & trigger pull
+      const cyclePulse = state.actionActive ? Math.pow(Math.max(0, Math.sin(timeSec * 4.5)), 6) : 0;
+      if (boltCarrierPart) {
+        boltCarrierPart.position.x -= cyclePulse * 0.24;
+      }
+      if (triggerGroupPart) {
+        triggerGroupPart.rotation.z = -cyclePulse * 0.22;
+      }
+      if (selectorLeverPart) {
+        selectorLeverPart.rotation.z =
+          selectorLeverPart.userData.baseRot.z +
+          selectorLeverPart.userData.explodeRot.z * exp -
+          (state.actionActive ? 0.18 : 0.0);
+      }
+
+      const hoverY = Math.sin(timeSec * 1.6) * 0.01;
+      rifleRoot.position.set(
+        BASE_RIFLE_X + state.currentPanX,
+        BASE_RIFLE_Y + state.currentPanY + hoverY,
+        0
+      );
+      rifleRoot.rotation.set(state.currentRotX, state.currentRotY, 0);
+      rifleRoot.scale.setScalar(1.2 * state.currentScale);
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      animate();
+    };
+  </script>
+</body>
+</html>
